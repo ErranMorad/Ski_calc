@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ski School Price Calculator</title>
+  <style>
+    :root{font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;line-height:1.3}
+    body{margin:0;background:#f6fbff;color:#0b2540;padding:18px;display:flex;justify-content:center}
+    .card{max-width:720px;width:100%;background:#fff;border-radius:12px;padding:18px;box-shadow:0 6px 22px rgba(9,30,66,.08)}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 16px;color:#33475b}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    label{display:block;font-size:13px;color:#23435a;margin-bottom:6px}
+    /* ADDED input[type=text] to selector */
+    select,input[type=number],input[type=text]{width:100%;padding:8px;border:1px solid #e0e7ef;border-radius:8px;font-size:15px}
+    .checkbox-row{display:flex;align-items:center;gap:8px}
+    .result{margin-top:16px;padding:12px;border-radius:10px;background:#f1f7fb;border:1px solid #e2eef8}
+    .line{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
+    .total{font-weight:700;font-size:18px}
+    .small{font-size:13px;color:#537086}
+    @media (max-width:600px){.grid{grid-template-columns:1fr;}}
+    .btn{display:inline-block;margin-top:12px;padding:10px 14px;border-radius:10px;background:#0b6bd6;color:#fff;text-decoration:none}
+    footer{margin-top:14px;font-size:12px;color:#6b8799}
+  </style>
+</head>
+<body>
+  <div class="card" role="main">
+    <h1>Ski & Board School — Price Calculator</h1>
+    <p class="lead">Prices in EUR. Group price (**5+ people**) replaces lesson price with €50 per person/day.</p>
+
+    <div class="grid" aria-hidden="false">
+      <div>
+        <label for="hours">Hours per day</label>
+        <select id="hours" aria-label="Hours per day">
+          <option value="2">2 hours</option>
+          <option value="4">4 hours</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="people">Number of people</label>
+        <input id="people" type="number" min="1" max="15" value="1" />
+      </div>
+
+      <div>
+        <label for="days">Number of days</label>
+        <select id="days">
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="coupon">Coupon Code (optional)</label>
+        <input id="coupon" type="text" placeholder="e.g., eran" />
+      </div>
+
+      <div>
+        <label for="equipment">Equipment</label>
+        <div class="checkbox-row">
+          <input id="equipment" type="checkbox" />
+          <label for="equipment" class="small" style="margin:0">Add ski/snowboard rental (€20 per person/day)</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="result" id="result" aria-live="polite">
+      <div class="line"><div>Lesson price per person/day</div><div id="lesson-rate">€100</div></div>
+      <div class="line"><div>Lesson subtotal</div><div id="lesson-sub">€0</div></div>
+      <div class="line"><div>Equipment subtotal</div><div id="equip-sub">€0</div></div>
+
+      <div class="line" id="discount-line" style="display:none;"><div>Discount (10% off with 'ERAN')</div><div id="discount-amount">€0</div></div>
+
+      <hr style="border:none;border-top:1px solid #e2eef8;margin:8px 0">
+      <div class="line total"><div>Final Total</div><div id="total">€0</div></div>
+      <div class="small" style="margin-top:8px">Breakdown shown above. Group price applies automatically for groups of **5** or more.</div>
+    </div>
+
+    <a class="btn" id="shareBtn" href="#" onclick="copySummary();return false">Copy price summary</a>
+
+    <footer>
+      <div class="small">Assumptions: 2h = €100, 4h = €180, equipment €20/day, group price €50/day for **≥5** people.</div>
+    </footer>
+  </div>
+
+<script>
+(function(){
+  // ADDED: couponDiscount rate
+  const rates = { "2":100, "4":180, "group":50, "equip":20, "couponDiscount": 0.10 };
+  const elHours = document.getElementById('hours');
+  const elPeople = document.getElementById('people');
+  const elDays = document.getElementById('days');
+  const elEquip = document.getElementById('equipment');
+  const elCoupon = document.getElementById('coupon'); // NEW: Coupon Element
+
+  const elLessonRate = document.getElementById('lesson-rate');
+  const elLessonSub = document.getElementById('lesson-sub');
+  const elEquipSub = document.getElementById('equip-sub');
+  const elDiscountLine = document.getElementById('discount-line'); // NEW: Discount Line
+  const elDiscountAmount = document.getElementById('discount-amount'); // NEW: Discount Amount
+  const elTotal = document.getElementById('total');
+
+  function format(e){ return '€' + Number(e).toLocaleString('en-US',{maximumFractionDigits:0}); }
+
+  function compute(){
+    const hours = elHours.value;
+    let people = parseInt(elPeople.value) || 1;
+    if(people < 1) people = 1;
+    if(people > 15) people = 15;
+
+    const days = parseInt(elDays.value) || 1;
+    const equipmentOn = elEquip.checked;
+    // NEW: Get coupon value and normalize it
+    const coupon = elCoupon.value.trim().toLowerCase(); 
+    
+    // 1. Determine lesson rate per person per day (Group size check changed to >= 5)
+    let lessonRate;
+    if(people >= 5){ 
+      lessonRate = rates.group; // group price replaces base
+    } else {
+      lessonRate = rates[hours];
+    }
+
+    // 2. Subtotals (Pre-discount)
+    const lessonSubtotal = lessonRate * people * days;
+    const equipSubtotal = equipmentOn ? (rates.equip * people * days) : 0;
+    const subtotalPreDiscount = lessonSubtotal + equipSubtotal;
+    
+    // 3. Apply Discount
+    let discountAmount = 0;
+    let finalTotal = subtotalPreDiscount;
+    // Check for "eran" coupon (case-insensitive)
+    const isCouponValid = (coupon === 'eran');
+
+    if(isCouponValid){
+      discountAmount = subtotalPreDiscount * rates.couponDiscount;
+      // Round to nearest integer for price display consistency
+      discountAmount = Math.round(discountAmount); 
+      finalTotal = subtotalPreDiscount - discountAmount;
+    }
+
+    // 4. Update UI
+    elLessonRate.textContent = format(lessonRate) + ' / person / day';
+    elLessonSub.textContent = format(lessonSubtotal);
+    elEquipSub.textContent = format(equipSubtotal);
+    
+    // Update Discount UI
+    if(discountAmount > 0){
+      elDiscountLine.style.display = 'flex';
+      elDiscountAmount.textContent = '-' + format(discountAmount);
+    } else {
+      elDiscountLine.style.display = 'none';
+      elDiscountAmount.textContent = format(0);
+    }
+    
+    elTotal.textContent = format(finalTotal);
+  }
+
+  // initial compute
+  compute();
+
+  // events (ADDED elCoupon to event listeners)
+  [elHours, elPeople, elDays, elEquip, elCoupon].forEach(x => x.addEventListener('input', compute));
+  
+  elPeople.addEventListener('change', function(){
+    if(this.value === '' || isNaN(this.value) || this.value < 1) this.value = 1;
+    if(this.value > 15) this.value = 15;
+    compute();
+  });
+
+  // copy summary (UPDATED to include discount and new assumptions)
+  window.copySummary = function(){
+    const hours = elHours.value, people = elPeople.value, days = elDays.value, equip = elEquip.checked;
+    const lessonSub = document.getElementById('lesson-sub').textContent;
+    const equipSub = document.getElementById('equip-sub').textContent;
+    const discount = document.getElementById('discount-amount').textContent;
+    const total = document.getElementById('total').textContent;
+    
+    let discountLine = '';
+    if(document.getElementById('discount-line').style.display === 'flex') {
+        discountLine = `Discount: ${discount}\n`;
+    }
+    
+    const summary = `Ski School Quote:
+- Hours/day: ${hours}h
+- People: ${people}
+- Days: ${days}
+- Equipment: ${equip ? 'Yes' : 'No'}
+${document.getElementById('lesson-rate').textContent}
+Lesson subtotal: ${lessonSub}
+Equipment subtotal: ${equipSub}
+${discountLine}Final Total: ${total}
+(Assumptions: 2h=€100,4h=€180, equipment €20/day, group price €50/day for ≥5 people, 'eran' coupon = 10% off)`;
+    
+    navigator.clipboard && navigator.clipboard.writeText(summary).then(()=>{
+      alert('Summary copied to clipboard');
+    }, ()=>{
+      prompt('Copy the summary below', summary);
+    });
+  };
+})();
+</script>
+</body>
+</html>
